@@ -313,12 +313,12 @@ def fit_predict_cat_cox(Xtr, e, t, Xte, seed=0, iterations=600, lr=0.03, depth=4
     y = np.where(np.asarray(e) == 1, t, -t)
     m = CatBoostRegressor(loss_function="Cox", iterations=iterations, learning_rate=lr,
                           depth=depth, l2_leaf_reg=5, random_seed=seed, verbose=0,
-                          thread_count=4)
+                          thread_count=4, allow_writing_files=False)
     m.fit(Xtr, y)
     return m.predict(Xte)
 
 
-def _cox_ridge_fit(A, e, t, l2):
+def _cox_ridge_fit(A, e, t, l2, l1=0.0, eps=1e-4):
     """Ridge-penalised Cox (Breslow ties) by L-BFGS; numpy/scipy only."""
     from scipy.optimize import minimize
     order = np.argsort(-t, kind="mergesort")  # descending time -> cumulative risk sets
@@ -340,18 +340,27 @@ def _cox_ridge_fit(A, e, t, l2):
         cwx = np.cumsum(w[:, None] * A, axis=0)[grp_end]
         loss = -(e * (eta - m - np.log(cw))).sum() / n + 0.5 * l2 * beta @ beta
         grad = -(e[:, None] * (A - cwx / cw[:, None])).sum(0) / n + l2 * beta
+        if l1:
+            sa = np.sqrt(beta * beta + eps)   # smooth |beta|
+            loss += l1 * sa.sum()
+            grad = grad + l1 * beta / sa
         return loss, grad
 
     res = minimize(f, np.zeros(A.shape[1]), jac=True, method="L-BFGS-B")
     return res.x
 
 
-def fit_predict_coxridge(Xtr, e, t, Xte, l2=0.05):
+def fit_predict_coxridge(Xtr, e, t, Xte, l2=0.05, l1=0.0):
     pipe = make_pipeline(SimpleImputer(strategy="median"), StandardScaler())
     A = np.clip(pipe.fit_transform(Xtr), -5, 5)
     B = np.clip(pipe.transform(Xte), -5, 5)
-    beta = _cox_ridge_fit(A, np.asarray(e), np.asarray(t, float), l2)
+    beta = _cox_ridge_fit(A, np.asarray(e), np.asarray(t, float), l2, l1)
     return B @ beta
+
+
+def fit_predict_coxen(Xtr, e, t, Xte, alpha=0.02, l1_ratio=0.9):
+    """Elastic-net Cox (glmnet parametrisation), numpy/scipy only: replaces sksurv Coxnet on Kaggle."""
+    return fit_predict_coxridge(Xtr, e, t, Xte, l2=alpha * (1 - l1_ratio), l1=alpha * l1_ratio)
 
 
 class Prep:
@@ -401,7 +410,31 @@ def fit_predict_etmart(Xtr, e, t, Xte, seed=0, n=500, leaf=20, mf=0.3):
     return m.predict(pr.transform(Xte))
 
 
+def fit_predict_pairrank(Xtr, e, t, Xte, l2=0.75, flags=False):
+    """Pairwise logistic ranking on comparable pairs (directly optimises a smooth Harrell's C)."""
+    from scipy.optimize import minimize
+    from scipy.special import expit
+    pr = Prep(flags=flags).fit(Xtr)
+    z = pr.transform(Xtr)
+    t = np.asarray(t, float); e = np.asarray(e)
+    ok = (t[:, None] < t[None, :]) | ((t[:, None] == t[None, :]) & (e[None, :] == 0))
+    i, j = np.where(ok & (e[:, None] == 1))   # i progressed earlier than j -> want s_i > s_j
+    n = len(t)
+
+    def obj(w):
+        sc = z @ w
+        d = sc[j] - sc[i]
+        g = expit(d) / len(i)
+        grad = np.bincount(j, g, n) - np.bincount(i, g, n)
+        return np.logaddexp(0, d).mean() + 0.5 * l2 * (w @ w), z.T @ grad + l2 * w
+
+    w = minimize(obj, np.zeros(z.shape[1]), jac=True, method="L-BFGS-B").x
+    return pr.transform(Xte) @ w
+
+
 MODELS = {
+    "coxen": fit_predict_coxen,
+    "pairrank": fit_predict_pairrank,
     "coxridge2": fit_predict_coxridge2,
     "etmart": fit_predict_etmart,
     "coxridge": fit_predict_coxridge,
@@ -418,10 +451,11 @@ def rank01(x):
     return (rankdata(x) - 1) / max(len(x) - 1, 1)
 # ----------------------------------------------------------- kernel/config.py
 BLEND = [
-    ("coxridge", "curated", 0.35, dict(l2=0.3), [None]),
-    ("xgb", "curated", 0.35, dict(max_depth=1, n_estimators=400), [0, 1, 2, 3, 4]),
-    ("xgb", "nosched", 0.15, dict(max_depth=1, n_estimators=500), [0, 1, 2]),
-    ("etmart", "curated2", 0.15, dict(), [0, 1, 2]),
+    ("coxen", "curated", 0.2, dict(alpha=0.03, l1_ratio=0.9), [None]),
+    ("coxen", "noschedcore", 0.2, dict(alpha=0.04, l1_ratio=0.9), [None]),
+    ("xgb", "curated", 0.2, dict(max_depth=1, n_estimators=400), [0, 1, 2, 3, 4]),
+    ("pairrank", "curated", 0.2, dict(l2=0.75), [None]),
+    ("etmart", "curated", 0.2, dict(leaf=15, mf=0.3), [0, 1, 2]),
 ]
 
 # =========================================================== submission main

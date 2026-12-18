@@ -49,8 +49,38 @@ Endocrine-resistance proxies (`relapse_2y`, `relapse_5y`, recency of endocrine-l
 Note: public LB has ~320 patients (~120 trial) and shows 2 decimals; its noise (≈±0.02–0.03) is larger
 than most CV differences here, so decisions are made on CV, not LB.
 
+## Panel on shared folds + trial-shift stress test (5x4 CV, `scripts/panel.py`)
+Stress test = validation patients with VS+ECOG+ECG+QoL records (trial-like completeness, n=681)
+with Poisson noise added to SAE/CTC/MH/CM counts (trials record these exhaustively). A simulation,
+not a measurement.
+
+| member | CV | trial-like stressed |
+|---|---|---|
+| elastic-net Cox (numpy), curated, a=0.03 l1=0.9 | **0.637** | **0.651** |
+| elastic-net Cox, all non-schedule non-sparse (233) | 0.635 | 0.646 |
+| pairwise logistic ranking, curated | 0.634 | 0.644 |
+| ridge Cox, curated | 0.634 | 0.647 |
+| XGB d1, curated | 0.632 | 0.640 |
+| XGB d2, curated | 0.629 | 0.634 |
+| XGB d1, nosched (437) | 0.626 | 0.635 |
+| martingale ExtraTrees, curated | 0.625 | 0.635 |
+| CatBoost Cox | 0.600 | 0.606 |
+
+Kaggle's image has **no scikit-survival / lifelines**, so Coxnet was re-implemented in numpy
+(smooth-L1 + L-BFGS); it reproduces sksurv Coxnet's CV exactly (0.6362).
+
+Blend weights: greedy (Caruana) weights **overfit** — honest half-split C 0.633 vs 0.639 for equal
+weights. Equal-weight blends:
+| blend | CV | stressed |
+|---|---|---|
+| v2 members | 0.637 | 0.647 |
+| EN-Cox + XGB | 0.638 | 0.649 |
+| EN-Cox, EN-Cox(nsc), XGB d1, pairwise, ET (v3) | **0.640** | **0.651** |
+| all members | 0.639 | 0.649 |
+
 ## Submissions
 | # | date | description | CV | public LB |
 |---|---|---|---|---|
 | 1 | 2026-12-18 | v1: curated feats, 0.5 ridgeCox + 0.5 XGB d1 (5 seeds) | 0.638 | 0.68 |
 | 2 | 2026-12-18 | v2: + endocrine-resistance feats; 0.35 ridgeCox + 0.35 XGB d1 (curated) + 0.15 XGB d1 (all non-schedule cols) + 0.15 martingale ExtraTrees | 0.638 | 0.69 |
+| 3 | 2026-12-18 | v3: equal-weight 5-family blend: EN-Cox curated, EN-Cox non-schedule, XGB d1, pairwise rank, martingale ET | 0.640 | pending |
