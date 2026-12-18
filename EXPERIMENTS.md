@@ -30,7 +30,27 @@ Strongest univariate signals: recency of prior systemic therapy (C≈0.60 among 
 prior radiotherapy recency, METALOC4, number of prior regimens, age group (younger = higher risk),
 systolic BP, QoL functional scores, ECOG.
 
+## Ideas from public notebooks (tested on our folds, 5x3 CV)
+Borrowed from the top public notebook (LB 0.71): baseline/first-follow-up/change/slope summaries of the
+long tables, missing-value flags, martingale-residual ExtraTrees, sparse MedDRA/ATC blocks for trees.
+| member | CV |
+|---|---|
+| ridge Cox + missing flags, curated (56) | 0.624 |
+| ridge Cox + flags, curated + follow-up feats (93) | 0.619 |
+| XGB d1 curated + follow-up feats | 0.634 |
+| XGB d2, all non-schedule cols (432) | 0.623 |
+| martingale ExtraTrees | 0.617 |
+None beats v1 on registry CV; they are kept only as low-weight diverse members to hedge the
+unseen trial domain.
+
+Endocrine-resistance proxies (`relapse_2y`, `relapse_5y`, recency of endocrine-like prior classes 1–4)
+— univariate C up to 0.57; blend 0.6374 → 0.6378 (noise level, kept for clinical plausibility).
+
+Note: public LB has ~320 patients (~120 trial) and shows 2 decimals; its noise (≈±0.02–0.03) is larger
+than most CV differences here, so decisions are made on CV, not LB.
+
 ## Submissions
 | # | date | description | CV | public LB |
 |---|---|---|---|---|
-| 1 | 2026-12-18 | v1: curated feats, 0.5 ridgeCox + 0.5 XGB d1 (5 seeds) | 0.638 | pending |
+| 1 | 2026-12-18 | v1: curated feats, 0.5 ridgeCox + 0.5 XGB d1 (5 seeds) | 0.638 | 0.68 |
+| 2 | 2026-12-18 | v2: + endocrine-resistance feats; 0.35 ridgeCox + 0.35 XGB d1 (curated) + 0.15 XGB d1 (all non-schedule cols) + 0.15 martingale ExtraTrees | 0.638 | pending |

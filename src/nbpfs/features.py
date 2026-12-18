@@ -4,6 +4,7 @@ Pure pandas/numpy, no repo imports: this file is inlined into the Kaggle
 submission script by scripts/build_kernel.py.
 """
 import os
+import re
 
 import numpy as np
 import pandas as pd
@@ -43,6 +44,20 @@ def _long_summary(df: pd.DataFrame, day_col: str, value_cols, prefix: str) -> pd
         out[f"{prefix}_{c}_min"] = s.min()
         out[f"{prefix}_{c}_max"] = s.max()
         out[f"{prefix}_{c}_delta"] = last - first
+        # baseline (nearest Day 0, <= Day 14), first follow-up (last value Day 56-99), change, slope/30d
+        d = df[[ID, day_col, c]].dropna()
+        early = d[d[day_col] <= 14].assign(_k=lambda z: np.where(z[day_col] <= 0, -z[day_col],
+                                                                    1000 + z[day_col]))
+        bse = early.sort_values([ID, "_k"]).groupby(ID)[c].first()
+        late = d[d[day_col] >= 56].groupby(ID)[c].last()
+        out[f"{prefix}_{c}_base"] = bse
+        out[f"{prefix}_{c}_late"] = late
+        out[f"{prefix}_{c}_dlate"] = late - bse
+        x, yv = d[day_col].astype(float), d[c].astype(float)
+        S = pd.DataFrame({ID: d[ID], "x": x, "y": yv, "xx": x * x, "xy": x * yv}).groupby(ID).sum()
+        nn = d.groupby(ID).size()
+        den = nn * S["xx"] - S["x"] ** 2
+        out[f"{prefix}_{c}_slope"] = ((nn * S["xy"] - S["x"] * S["y"]) / den.where(den > 1e-9)) * 30
     out[f"{prefix}_n"] = g.size()
     out[f"{prefix}_lastday"] = g[day_col].max()
     return pd.DataFrame(out)
@@ -50,6 +65,11 @@ def _long_summary(df: pd.DataFrame, day_col: str, value_cols, prefix: str) -> pd
 
 def build_features(base: pd.DataFrame, tabs: dict) -> pd.DataFrame:
     X = base.drop(columns=[c for c in TARGETS if c in base.columns]).set_index(ID)
+    # sparse MedDRA / ATC count blocks: blank means "no coded record" -> 0
+    sparse = [c for c in X.columns if re.match(r"^(SAESOC|SAEHLG|CTCSOC|CTCHLG|MHSOC|MHHLG|CMATC)_\d+$", c)]
+    X[sparse] = X[sparse].fillna(0)
+    X["AEACNRIB1"] = (X["AEACNRIB"] == 1).astype(float)
+    X["AEACNRIB2"] = (X["AEACNRIB"] == 2).astype(float)
 
     # ---- static engineered features
     X["n_metasites"] = X[[f"METALOC{i}" for i in range(1, 7)]].sum(axis=1)
@@ -77,6 +97,8 @@ def build_features(base: pd.DataFrame, tabs: dict) -> pd.DataFrame:
 
     # ---- ECG (drop study-specific missing columns)
     ecg = tabs["ECG"].drop(columns=DROP_LONG["ECG"], errors="ignore")
+    if "QTCFTIME" in ecg:
+        ecg = ecg.assign(QTCFTIME=ecg["QTCFTIME"].clip(300, 650))
     X = X.join(_long_summary(ecg, "ECGDAY",
                              ["QTCFTIME", "QTINTERV", "RRINTERV", "EGHEARTRAT"], "ECG"))
 
@@ -163,4 +185,21 @@ def build_features(base: pd.DataFrame, tabs: dict) -> pd.DataFrame:
     X["log_rec_sur"] = -np.log1p(-X["rec_sur"].clip(upper=0))
     X["log_rec_any"] = -np.log1p(-X["rec_any"].clip(upper=0))
     X["log_dx_yrs"] = np.log1p(X["years_since_dx"].clip(lower=0))
-    return X
+
+    # ---- endocrine resistance proxies: relapse soon after (adjuvant) therapy, not de novo
+    nd = (X["de_novo"] == 0)
+    X["relapse_2y"] = ((X["rec_med"] > -730) & nd).astype(float)
+    X["relapse_5y"] = ((X["rec_med"] > -1826) & nd).astype(float)
+    # masked drug classes 1-4 look endocrine-like (cls 5 is mostly old adjuvant/neoadjuvant, chemo-like)
+    if not pm.empty:
+        endo = pm[pm["PTMEDNAM"].isin([1, 2, 3, 4])].copy()
+        endo["end"] = endo["PTMEDENDDAY"].fillna(0)
+        X = X.join(endo.groupby(ID)["end"].max().rename("PM_endo_end"))
+        chemo = pm[pm["PTMEDNAM"] == 5].copy()
+        X = X.join(chemo.groupby(ID).size().rename("PM_cls5_n"))
+    for c in ["PM_endo_end", "PM_cls5_n"]:
+        if c not in X:
+            X[c] = np.nan
+    X["log_rec_endo"] = -np.log1p(-X["PM_endo_end"].fillna(old).clip(upper=0))
+    X["PM_cls5_n"] = X["PM_cls5_n"].fillna(0)
+    return X.copy()

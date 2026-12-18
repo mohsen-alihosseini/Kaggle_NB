@@ -22,7 +22,19 @@ def select_columns(X: pd.DataFrame, train_X: pd.DataFrame, featset: str):
         cols = [c for c in cols if not DETAIL_RE.match(c)]
     elif featset == "curated":
         cols = [c for c in CURATED if c in cols]
+    elif featset == "curated2":
+        extra = [c for c in cols if re.match(r"^(ECOG_ECOG|VS_(SYSBP|WEIGHT|BMI)|QS1_SCORE\d|QS2_SCORE\d)_"
+                                             r"(base|late|dlate|slope)$", c)]
+        cols = [c for c in CURATED + extra + ["AEACNRIB1", "AEACNRIB2"] if c in cols and c != "AEACNRIB"]
+    elif featset == "nosched":
+        # everything except visit-schedule columns (protocol-driven in the trial)
+        cols = [c for c in cols if not SCHED_RE.match(c) and c != "AEACNRIB"]
+    elif featset == "noschedcore":
+        cols = [c for c in cols if not SCHED_RE.match(c) and not DETAIL_RE.match(c) and c != "AEACNRIB"]
     return cols
+
+
+SCHED_RE = re.compile(r"^(VS|ECOG|ECG|QS1|QS2)_(n|lastday)$")
 
 
 # Clinically motivated, domain-robust feature subset (no visit-count / schedule features).
@@ -32,6 +44,7 @@ CURATED = (
     + [f"METALOC{i}" for i in range(1, 7)]
     + [f"RECSTATUS{i}" for i in range(1, 4)]
     + ["log_rec_med", "log_rec_rad", "log_rec_sur", "prior_within_1y", "PM_n", "PM_n_prog",
+       "relapse_2y", "relapse_5y", "log_rec_endo", "PM_cls5_n",
        "PM_best_resp", "PM_any_PD", "RAD_n", "SUR_n"]
     + ["ECOG_ECOG_first", "ECOG_ECOG_last", "ECOG_ECOG_max"]
     + ["VS_SYSBP_mean", "VS_DIABP_mean", "VS_HRTRATE_mean", "VS_BMI_first", "VS_weight_pctchg"]
@@ -140,7 +153,56 @@ def fit_predict_coxridge(Xtr, e, t, Xte, l2=0.05):
     return B @ beta
 
 
+class Prep:
+    """Median impute + missing flags (>5% missing) + 1/99% clip + z-score."""
+    def __init__(self, clip=True, flags=True):
+        self.clip, self.flags = clip, flags
+
+    def fit(self, X):
+        X = X.astype(float)
+        self.med = X.median()
+        self.miss = [c for c in X.columns if X[c].isna().mean() > 0.05] if self.flags else []
+        self.lo, self.hi = X.quantile(0.01), X.quantile(0.99)
+        Z = self._z(X)
+        self.mu, self.sd = Z.mean(), Z.std().replace(0, 1)
+        return self
+
+    def _z(self, X):
+        Z = X.astype(float).fillna(self.med)
+        if self.clip:
+            Z = Z.clip(self.lo, self.hi, axis=1)
+        return pd.concat([Z, X[self.miss].isna().astype(float).add_prefix("isna_")], axis=1)
+
+    def transform(self, X):
+        return ((self._z(X) - self.mu) / self.sd).fillna(0).values
+
+
+def fit_predict_coxridge2(Xtr, e, t, Xte, l2=1.0, flags=True):
+    pr = Prep(flags=flags).fit(Xtr)
+    beta = _cox_ridge_fit(pr.transform(Xtr), np.asarray(e), np.asarray(t, float), l2)
+    return pr.transform(Xte) @ beta
+
+
+def martingale_target(t, e):
+    t = np.asarray(t, float); e = np.asarray(e, float)
+    ut = np.unique(t)
+    d = np.array([e[t == u].sum() for u in ut])
+    nrisk = np.array([(t >= u).sum() for u in ut])
+    H = np.cumsum(d / nrisk)
+    return e - H[np.searchsorted(ut, t)]
+
+
+def fit_predict_etmart(Xtr, e, t, Xte, seed=0, n=500, leaf=20, mf=0.3):
+    from sklearn.ensemble import ExtraTreesRegressor
+    pr = Prep(clip=False).fit(Xtr)
+    m = ExtraTreesRegressor(n_estimators=n, min_samples_leaf=leaf, max_features=mf, n_jobs=4,
+                            random_state=seed).fit(pr.transform(Xtr), martingale_target(t, e))
+    return m.predict(pr.transform(Xte))
+
+
 MODELS = {
+    "coxridge2": fit_predict_coxridge2,
+    "etmart": fit_predict_etmart,
     "coxridge": fit_predict_coxridge,
     "cox": fit_predict_cox,
     "coxnet": fit_predict_coxnet,

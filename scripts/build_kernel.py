@@ -31,17 +31,18 @@ Xtr = build_features(trb, trt)
 Xte = build_features(teb, tet).reindex(columns=Xtr.columns)
 y = trb.set_index(ID).loc[Xtr.index]
 e, t = y["PROGRESS"].values, y["PROGRESSDAY"].values.astype(float)
-cols = select_columns(Xtr, Xtr, FEATSET)
-print("train", Xtr.shape, "test", Xte.shape, "features", len(cols))
+print("train", Xtr.shape, "test", Xte.shape)
 
 preds = []
-for name, w, kw, seeds in BLEND:
+for name, featset, w, kw, seeds in BLEND:
+    cols = select_columns(Xtr, Xtr, featset)
     ps = []
     for s in seeds:
         kw2 = dict(kw, seed=s) if s is not None else kw
         ps.append(rank01(MODELS[name](Xtr[cols], e, t, Xte[cols], **kw2)))
+    print(f"{name:10s} {featset:10s} ncols={len(cols):4d} w={w}")
     preds.append(w * np.mean(ps, axis=0))
-risk = np.sum(preds, axis=0)
+risk = np.sum(preds, axis=0) / sum(b[2] for b in BLEND)
 
 sub = pd.DataFrame({ID: Xte.index, "prediction": risk})
 sub = teb[[ID]].merge(sub, on=ID, how="left")
