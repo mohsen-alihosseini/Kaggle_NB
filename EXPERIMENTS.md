@@ -53,4 +53,4 @@ than most CV differences here, so decisions are made on CV, not LB.
 | # | date | description | CV | public LB |
 |---|---|---|---|---|
 | 1 | 2026-12-18 | v1: curated feats, 0.5 ridgeCox + 0.5 XGB d1 (5 seeds) | 0.638 | 0.68 |
-| 2 | 2026-12-18 | v2: + endocrine-resistance feats; 0.35 ridgeCox + 0.35 XGB d1 (curated) + 0.15 XGB d1 (all non-schedule cols) + 0.15 martingale ExtraTrees | 0.638 | pending |
+| 2 | 2026-12-18 | v2: + endocrine-resistance feats; 0.35 ridgeCox + 0.35 XGB d1 (curated) + 0.15 XGB d1 (all non-schedule cols) + 0.15 martingale ExtraTrees | 0.638 | 0.69 |
