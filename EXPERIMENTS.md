@@ -83,4 +83,4 @@ weights. Equal-weight blends:
 |---|---|---|---|---|
 | 1 | 2026-12-18 | v1: curated feats, 0.5 ridgeCox + 0.5 XGB d1 (5 seeds) | 0.638 | 0.68 |
 | 2 | 2026-12-18 | v2: + endocrine-resistance feats; 0.35 ridgeCox + 0.35 XGB d1 (curated) + 0.15 XGB d1 (all non-schedule cols) + 0.15 martingale ExtraTrees | 0.638 | 0.69 |
-| 3 | 2026-12-18 | v3: equal-weight 5-family blend: EN-Cox curated, EN-Cox non-schedule, XGB d1, pairwise rank, martingale ET | 0.640 | pending |
+| 3 | 2026-12-18 | v3: equal-weight 5-family blend: EN-Cox curated, EN-Cox non-schedule, XGB d1, pairwise rank, martingale ET | 0.640 | 0.69 |
