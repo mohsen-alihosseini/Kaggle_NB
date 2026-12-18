@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# Submit the probe kernels (latest version of each) once the daily quota allows.
+# usage: scripts/submit_probes.sh [slug ...]   (default: all probes/*/)
+set -euo pipefail
+cd "$(dirname "$0")/.."
+K=.venv/bin/kaggle
+declare -A CV=([nb-pfs-p1-linear]=0.6385 [nb-pfs-p2-trees]=0.6362 [nb-pfs-p3-nocount]=0.6404
+               [nb-pfs-p4-baseline]=0.6360 [nb-pfs-p5-minimal]=0.6341)
+slugs=("$@"); [ ${#slugs[@]} -eq 0 ] && slugs=(nb-pfs-p1-linear nb-pfs-p2-trees nb-pfs-p3-nocount nb-pfs-p4-baseline nb-pfs-p5-minimal)
+for s in "${slugs[@]}"; do
+  st=$($K kernels status "mohsenavr/$s" | tail -1)
+  case "$st" in *COMPLETE*) ;; *) echo "$s not complete: $st"; continue;; esac
+  v=${PROBE_VERSION:-1}   # kernel version to submit (each probe pushed once so far)
+  $K competitions submit -c novartis-breastcancer -k "mohsenavr/$s" -v "$v" -f submission.csv \
+     -m "probe $s; registry CV ${CV[$s]:-?}" | tail -1
+done

@@ -1,0 +1,15 @@
+{
+  "id": "mohsenavr/nb-pfs-p3-nocount",
+  "title": "nb-pfs-p3-nocount",
+  "code_file": "nb-pfs-p3-nocount.py",
+  "language": "python",
+  "kernel_type": "script",
+  "is_private": true,
+  "enable_gpu": false,
+  "enable_internet": false,
+  "dataset_sources": [],
+  "competition_sources": [
+    "novartis-breastcancer"
+  ],
+  "kernel_sources": []
+}

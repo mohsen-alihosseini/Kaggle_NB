@@ -8,6 +8,8 @@
   "enable_gpu": false,
   "enable_internet": false,
   "dataset_sources": [],
-  "competition_sources": ["novartis-breastcancer"],
+  "competition_sources": [
+    "novartis-breastcancer"
+  ],
   "kernel_sources": []
 }

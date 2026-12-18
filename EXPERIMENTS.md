@@ -78,6 +78,22 @@ weights. Equal-weight blends:
 | EN-Cox, EN-Cox(nsc), XGB d1, pairwise, ET (v3) | **0.640** | **0.651** |
 | all members | 0.639 | 0.649 |
 
+## Trial-transfer probes (one change each vs v3; `probes/`)
+Registry CV (5x3, same folds). After LB: trial-half estimate ≈ 2·LB − CV (public LB ≈ half
+trial, half registry; rounding alone gives ±0.01, so only large gaps are informative).
+
+| probe | question | CV | LB | trial ≈ |
+|---|---|---|---|---|
+| v3 (reference) | — | 0.6408 | 0.69 | ~0.74 |
+| p1 linear-only | do linear models transfer better? | 0.6385 | | |
+| p2 trees-only | do trees transfer better? | 0.6362 | | |
+| p3 no AE/conmed/history counts | do recording-sensitive counts hurt in trial? | 0.6404 | | |
+| p4 baseline-only | do on-treatment trends transfer? | 0.6360 | | |
+| p5 minimal (19 prognostic factors) | does simplicity transfer best? | 0.6341 | | |
+
+Registry finding: counts add nothing (p3 = v3); dropping all on-treatment trends costs only ~0.005,
+and 19 established factors keep most of the signal.
+
 ## Submissions
 | # | date | description | CV | public LB |
 |---|---|---|---|---|
