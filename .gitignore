@@ -1,0 +1,18 @@
+# data & outputs (competition data is not redistributable)
+data/
+submissions/
+oof/
+*.zip
+*.csv
+!kernel/*.json
+
+# credentials
+kaggle.json
+access_token
+.env
+
+# python
+.venv/
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
