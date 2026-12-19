@@ -230,12 +230,30 @@ def select_columns(X: pd.DataFrame, train_X: pd.DataFrame, featset: str):
     elif featset == "nosched":
         # everything except visit-schedule columns (protocol-driven in the trial)
         cols = [c for c in cols if not SCHED_RE.match(c) and c != "AEACNRIB"]
+    elif featset == "curated_nocount":
+        cols = [c for c in CURATED if c in cols and c not in COUNTS]
+    elif featset == "noschedcore_nocount":
+        cols = [c for c in cols if not SCHED_RE.match(c) and not DETAIL_RE.match(c)
+                and c not in COUNTS]
+    elif featset == "baseline_only":
+        cols = [c for c in CURATED if c in cols and c not in COUNTS and not ONTREAT_RE.match(c)]
+    elif featset == "minimal":
+        cols = [c for c in MINIMAL if c in cols]
     elif featset == "noschedcore":
         cols = [c for c in cols if not SCHED_RE.match(c) and not DETAIL_RE.match(c) and c != "AEACNRIB"]
     return cols
 
 
 SCHED_RE = re.compile(r"^(VS|ECOG|ECG|QS1|QS2)_(n|lastday)$")
+# recording-sensitive counts (trials record AEs / conmeds / history far more completely)
+COUNTS = ("SAECOUNT", "CTCCOUNT", "CMCOUNT", "MHCOUNT", "AEACNRIB", "AEACNRIB1", "AEACNRIB2")
+# on-treatment summaries of the long tables (anything but the first/baseline value)
+ONTREAT_RE = re.compile(r"^(VS|ECOG|ECG|QS1|QS2)_.*_(last|mean|min|max|delta|late|dlate|slope|pctchg)$"
+                        r"|^VS_weight_pctchg$")
+# established prognostic factors in HR+/HER2- advanced breast cancer
+MINIMAL = (["AGEGROUP", "MENOSTAT", "n_metasites", "de_novo", "log_dx_yrs", "HISTGRAD_c",
+            "RECSTATUS2", "THERAPY1", "ECOG_ECOG_first", "log_rec_med", "relapse_2y", "PM_n",
+            "PM_n_prog"] + [f"METALOC{i}" for i in range(1, 7)])
 
 
 # Clinically motivated, domain-robust feature subset (no visit-count / schedule features).
@@ -451,11 +469,11 @@ def rank01(x):
     return (rankdata(x) - 1) / max(len(x) - 1, 1)
 # ----------------------------------------------------------- kernel/config.py
 BLEND = [
-    ("coxen", "curated", 0.2, dict(alpha=0.03, l1_ratio=0.9), [None]),
-    ("coxen", "noschedcore", 0.2, dict(alpha=0.04, l1_ratio=0.9), [None]),
-    ("xgb", "curated", 0.2, dict(max_depth=1, n_estimators=400), [0, 1, 2, 3, 4]),
-    ("pairrank", "curated", 0.2, dict(l2=0.75), [None]),
-    ("etmart", "curated", 0.2, dict(leaf=15, mf=0.3), [0, 1, 2]),
+    ("coxen", "curated_nocount", 0.2, dict(alpha=0.03, l1_ratio=0.9), [None]),
+    ("coxen", "noschedcore_nocount", 0.2, dict(alpha=0.04, l1_ratio=0.9), [None]),
+    ("xgb", "curated_nocount", 0.2, dict(max_depth=1, n_estimators=400), [0, 1, 2, 3, 4]),
+    ("pairrank", "curated_nocount", 0.2, dict(l2=0.75), [None]),
+    ("etmart", "curated_nocount", 0.2, dict(leaf=15, mf=0.3), [0, 1, 2]),
 ]
 
 # =========================================================== submission main

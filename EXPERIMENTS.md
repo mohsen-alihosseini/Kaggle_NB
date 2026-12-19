@@ -85,11 +85,18 @@ trial, half registry; rounding alone gives ±0.01, so only large gaps are inform
 | probe | question | CV | LB | trial ≈ |
 |---|---|---|---|---|
 | v3 (reference) | — | 0.6408 | 0.69 | ~0.74 |
-| p1 linear-only | do linear models transfer better? | 0.6385 | | |
-| p2 trees-only | do trees transfer better? | 0.6362 | | |
-| p3 no AE/conmed/history counts | do recording-sensitive counts hurt in trial? | 0.6404 | | |
-| p4 baseline-only | do on-treatment trends transfer? | 0.6360 | | |
-| p5 minimal (19 prognostic factors) | does simplicity transfer best? | 0.6341 | | |
+| p1 linear-only | do linear models transfer better? | 0.6385 | 0.69 | ~0.74 |
+| p2 trees-only | do trees transfer better? | 0.6362 | not yet | |
+| p3 no AE/conmed/history counts | do recording-sensitive counts hurt in trial? | 0.6404 | **0.70** | **~0.76** |
+| p4 baseline-only | do on-treatment trends transfer? | 0.6360 | not yet | |
+| p5 minimal (19 prognostic factors) | does simplicity transfer best? | 0.6341 | 0.67 | ~0.71 |
+
+Reading (2026-12-19, LB rounding ±0.005 → trial estimate ±0.01, plus sampling noise):
+- **Dropping AE / conmed / history counts helps** (p3 best on LB, equal on registry CV) — consistent with
+  trials recording these differently. p3 becomes the main submission config (v4).
+- **Minimal (19 factors) loses ~0.03 on the trial half** — the broader curated set does transfer; do not
+  over-simplify.
+- Linear-only ≈ v3: the tree members neither help nor hurt on the trial half.
 
 Registry finding: counts add nothing (p3 = v3); dropping all on-treatment trends costs only ~0.005,
 and 19 established factors keep most of the signal.
