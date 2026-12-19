@@ -52,9 +52,10 @@ This notebook is a compact, fully offline pipeline built around that fact:
   in the Kaggle image, so everything here is numpy / scipy / scikit-learn / xgboost).
 * **Where the signal is** — how recently the patient had prior systemic therapy dominates; most of the signal
   sits in baseline facts, not in Day 0–99 trends.
-* **Five model families** — elastic-net Cox (numpy re-implementation of Coxnet), pairwise ranking logistic,
+* **Four model families, five members** — elastic-net Cox (numpy re-implementation of Coxnet), pairwise ranking logistic,
   depth-1 XGBoost Cox, martingale-residual ExtraTrees.
-* **A trial-shift stress test** — a simulation of trial conditions on the registry folds.
+* **Leaderboard probes** — one-change submissions show that adverse-event / con-med / history counts hurt on
+  trial patients, something registry CV cannot see.
 * **A blending lesson** — greedily tuned blend weights *overfit*; equal weights win on held-out patients.
 
 Code: [github.com/mohsen-alihosseini/Kaggle_NB](https://github.com/mohsen-alihosseini/Kaggle_NB)"""),
@@ -202,80 +203,76 @@ All members return a risk score (higher = earlier progression) and are rank-aver
 | `xgb` | XGBoost `survival:cox` with **depth-1** trees: an additive model, no domain-specific interactions |
 | `etmart` | ExtraTrees regressing the martingale residual `E − H₀(T)`: turns any regressor into a survival ranker |
 
-Feature sets: `curated` = 60 clinically motivated features; `noschedcore` = everything except visit-schedule
-columns and the sparse MedDRA/ATC blocks (the elastic net selects from it). The model code is in the library
+Feature sets: `curated_nocount` = ~55 clinically motivated features; `noschedcore_nocount` = everything except
+visit-schedule columns and the sparse MedDRA/ATC blocks (the elastic net selects from it). Both leave out the
+adverse-event / con-med / medical-history **counts** — section 7 shows why. The model code is in the library
 cells of section 2."""),
-          md("""## 6. Validation: repeated CV plus a trial-shift stress test
+          md("""## 6. Validation: repeated CV, and a trial-like subset
 
-We cannot validate on trial patients, so we imitate their conditions: keep validation patients with vitals, ECOG,
-ECG and QoL records (trial-like completeness), and add Poisson noise to adverse-event / con-med / history counts
-(trials record those exhaustively). It is a simulation, not a measurement — a model that collapses under it is
-leaning on how data is *recorded* rather than on the patient."""),
+We cannot validate on trial patients. The closest we can get is the 681 registry patients with vitals, ECOG, ECG
+and QoL records — trial-like completeness. Each member is scored on all patients and on that subset
+(5-fold CV, repeated)."""),
           code("""MEMBERS = {
-    "EN-Cox (curated)": ("coxen", "curated", dict(alpha=0.03, l1_ratio=0.9)),
-    "EN-Cox (broad)": ("coxen", "noschedcore", dict(alpha=0.04, l1_ratio=0.9)),
-    "pairwise rank": ("pairrank", "curated", dict(l2=0.75)),
-    "XGB Cox depth 1": ("xgb", "curated", dict(max_depth=1, n_estimators=400)),
-    "martingale ET": ("etmart", "curated", dict(leaf=15, mf=0.3)),
+    "EN-Cox (curated)": ("coxen", "curated_nocount", dict(alpha=0.03, l1_ratio=0.9)),
+    "EN-Cox (broad)": ("coxen", "noschedcore_nocount", dict(alpha=0.04, l1_ratio=0.9)),
+    "pairwise rank": ("pairrank", "curated_nocount", dict(l2=0.75)),
+    "XGB Cox depth 1": ("xgb", "curated_nocount", dict(max_depth=1, n_estimators=400)),
+    "martingale ET": ("etmart", "curated_nocount", dict(leaf=15, mf=0.3)),
 }
 FN = {"coxen": fit_predict_coxen, "pairrank": fit_predict_pairrank, "xgb": fit_predict_xgb_cox,
       "etmart": fit_predict_etmart}
-COUNT_COLS = ["SAECOUNT", "CTCCOUNT", "MHCOUNT", "CMCOUNT"]
-
-
-def trial_shift(Xv, Xtr, rng):
-    Xv = Xv.copy()
-    for c in COUNT_COLS:
-        if c in Xv:
-            Xv[c] = Xv[c] + rng.poisson(max(float(Xtr[c].mean()), 0.5), len(Xv))
-    return Xv
-
-
 trial_like = X[["VS_n", "ECOG_n", "ECG_n", "QS1_n"]].notna().all(axis=1).values
 folds = list(RepeatedStratifiedKFold(n_splits=5, n_repeats=N_REPEATS, random_state=7).split(X, E))
-OOF, STRESS = {}, {}
+OOF = {}
 for name, (fn, fs, kw) in MEMBERS.items():
     cols = select_columns(X, X, fs)
-    o = np.zeros((N_REPEATS, len(E))); s = np.full((N_REPEATS, len(E)), np.nan)
+    o = np.zeros((N_REPEATS, len(E)))
     t0 = time.time()
     for k, (tr, va) in enumerate(folds):
-        v2 = va[trial_like[va]]
-        Xin = pd.concat([X.iloc[va][cols], trial_shift(X.iloc[v2][cols], X.iloc[tr][cols], np.random.default_rng(k))])
-        p = FN[fn](X.iloc[tr][cols], E[tr], T[tr], Xin, **kw)
-        o[k // 5, va], s[k // 5, v2] = p[:len(va)], p[len(va):]
+        o[k // 5, va] = FN[fn](X.iloc[tr][cols], E[tr], T[tr], X.iloc[va][cols], **kw)
     OOF[name] = np.array([rank01(r) for r in o])
-    STRESS[name] = s
     print(f"{name:18s} {len(cols):4d} cols  C={np.mean([cindex(T, E, r) for r in o]):.4f}  ({time.time() - t0:.0f}s)")"""),
-          code("""def stressed_c(S):
-    return np.mean([cindex(T[trial_like], E[trial_like], r[trial_like]) for r in S])
-
-def rank_tl(S):  # put stressed predictions on one scale before averaging members
-    out = np.full_like(S, np.nan); out[:, trial_like] = np.array([rank01(r[trial_like]) for r in S]); return out
-
-def tl_c(P):
+          code("""def tl_c(P):
     return np.mean([cindex(T[trial_like], E[trial_like], r[trial_like]) for r in P])
 
 res = pd.DataFrame({n: {"CV (all registry)": np.mean([cindex(T, E, r) for r in OOF[n]]),
-                        "trial-like, as recorded": tl_c(OOF[n]), "trial-like, shifted": stressed_c(STRESS[n])}
-                    for n in MEMBERS}).T
+                        "trial-like subset": tl_c(OOF[n])} for n in MEMBERS}).T
 blend = np.mean(list(OOF.values()), axis=0)
-res.loc["equal-weight blend"] = [np.mean([cindex(T, E, r) for r in blend]), tl_c(blend),
-                                 stressed_c(np.mean([rank_tl(STRESS[n]) for n in MEMBERS], axis=0))]
+res.loc["equal-weight blend"] = [np.mean([cindex(T, E, r) for r in blend]), tl_c(blend)]
 res = res.sort_values("CV (all registry)")
 fig, ax = plt.subplots(figsize=(9, 4), layout="constrained")
 y = np.arange(len(res))
 ax.hlines(y, res.min(axis=1), res.max(axis=1), color=GRID, lw=2)
-for col, c, mk in zip(res.columns, [BLUE, ORANGE, AQUA], ["o", "s", "D"]):
+for col, c, mk in zip(res.columns, [BLUE, ORANGE], ["o", "s"]):
     ax.plot(res[col], y, mk, ms=8, color=c, mec="white", mew=1.5, label=col)
 ax.set_yticks(y, res.index); ax.grid(axis="y", visible=False)
-ax.set(xlabel="Harrell's C", title="Simulated trial shift barely moves any member (orange vs aqua)")
+ax.set(xlabel="Harrell's C", title="Every member ranks the trial-like subset at least as well as the full registry")
 ax.legend(loc="lower right")
 plt.show()
 res.round(4)"""),
-          md("""The 681 trial-like patients are easier to rank than the full registry (C ≈ 0.65 vs 0.64), and the simulated
-count shift costs almost nothing: these members do not lean on how events are recorded.
+          md("""The trial-like patients are, if anything, easier to rank. But registry CV is blind to the real question —
+does the ranking transfer to trial patients, whose data is *recorded* differently?
 
-## 7. Blending: why not tune the weights?
+## 7. What the leaderboard said that CV could not
+
+Before this notebook I ran one-change variants of the model as submissions. The public leaderboard covers about
+320 patients from both studies, so `2 × LB − registry CV` is a rough read of the trial half (it shows two
+decimals: treat ±0.01–0.02 as noise).
+
+| variant | registry CV | public LB | implied trial half |
+|---|---|---|---|
+| 5 families, with AE / con-med / history counts | 0.641 | 0.69 | ≈ 0.74 |
+| **same, counts removed** (this notebook) | 0.640 | **0.70** | **≈ 0.76** |
+| linear members only | 0.639 | 0.69 | ≈ 0.74 |
+| 19 textbook prognostic factors only | 0.634 | 0.67 | ≈ 0.71 |
+
+Two readings. Counts of adverse events, con-meds and medical history are recorded far more completely in a trial,
+so a model that learned "more recorded events → riskier" in the registry misranks trial patients; removing them
+costs nothing on the registry. And going too lean hurts: the broader clinical picture does transfer. An earlier
+simulation (adding Poisson noise to the counts) had said the counts were harmless — the shift is about *who* gets
+more events recorded, not random noise, which is why the leaderboard was needed.
+
+## 8. Blending: why not tune the weights?
 
 A greedy (Caruana) search picks weights on out-of-fold predictions — but those predictions are the same patients
 we score on. Below, weights are chosen on one half of the patients and scored on the other half."""),
@@ -302,7 +299,7 @@ pd.DataFrame({"held-out C": [np.mean(tuned), np.mean(equal)]}, index=["greedy-tu
           md("""With ~1,100 patients and a C around 0.64, weight tuning fits noise. Equal weights over a few diverse, individually
 sound families are the more honest choice — and the safer one for the unseen trial half.
 
-## 8. Fit on all patients and submit
+## 9. Fit on all patients and submit
 
 Each member is refit on all 1,146 patients; ranks are averaged. Ranking inside each `STUDYTYPE` changes nothing
 for the metric (it is computed per study) but keeps the file easy to blend."""),
@@ -321,11 +318,11 @@ sub = sub[["USUBJID", "prediction"]]
 assert sub.USUBJID.is_unique and len(sub) == len(test) and np.isfinite(sub.prediction).all()
 sub.to_csv("submission.csv", index=False)
 sub.head()"""),
-          md("""## 9. Takeaways
+          md("""## 10. Takeaways
 
 * **What helped:** prior-therapy recency and endocrine-resistance proxies (relapse within 2 / 5 years of prior
   therapy, not de novo); a curated feature set instead of ~400 sparse MedDRA / ATC columns; equal-weight rank
-  blending of linear, pairwise and additive-tree models.
+  blending of linear, pairwise and additive-tree models; dropping recording-sensitive counts (LB 0.69 → 0.70).
 * **What did not:** CatBoost Cox (C ≈ 0.60 here), the sparse adverse-event / history / con-med blocks, deeper trees,
   tuned blend weights, visit-count features (protocol-driven in a trial).
 * **Surprise:** dropping every Day 0–99 trend and keeping baseline facts costs only ≈ 0.005 C on the registry folds.

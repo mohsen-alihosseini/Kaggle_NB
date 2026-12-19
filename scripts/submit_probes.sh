@@ -5,7 +5,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 K=.venv/bin/kaggle
 declare -A CV=([nb-pfs-p1-linear]=0.6385 [nb-pfs-p2-trees]=0.6362 [nb-pfs-p3-nocount]=0.6404
-               [nb-pfs-p4-baseline]=0.6360 [nb-pfs-p5-minimal]=0.6341)
+               [nb-pfs-p4-baseline]=0.6360 [nb-pfs-p5-minimal]=0.6341
+               [nb-pfs-p6-curonly]=0.6388 [nb-pfs-p7-treesnc]=P7CV)
 slugs=("$@"); [ ${#slugs[@]} -eq 0 ] && slugs=(nb-pfs-p1-linear nb-pfs-p2-trees nb-pfs-p3-nocount nb-pfs-p4-baseline nb-pfs-p5-minimal)
 for s in "${slugs[@]}"; do
   st=$($K kernels status "mohsenavr/$s" | tail -1)
