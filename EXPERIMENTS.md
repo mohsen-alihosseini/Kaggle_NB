@@ -91,6 +91,14 @@ trial, half registry; rounding alone gives ±0.01, so only large gaps are inform
 | p4 baseline-only | do on-treatment trends transfer? | 0.6360 | not yet | |
 | p5 minimal (19 prognostic factors) | does simplicity transfer best? | 0.6341 | 0.67 | ~0.71 |
 
+Round 2, one change each vs v4 (= p3; p4 is also count-free, so it compares to v4). Queued for 2026-12-20 00:03 UTC:
+
+| probe | question | CV | LB | trial ≈ |
+|---|---|---|---|---|
+| p4 baseline-only | do on-treatment trends transfer? | 0.6360 | pending | |
+| p6 curated only | does the broad EN-Cox member help on trial? | 0.6388 | pending | |
+| p7 trees only, no counts | trees vs v4 blend once counts are gone | 0.6338 | pending | |
+
 Reading (2026-12-19, LB rounding ±0.005 → trial estimate ±0.01, plus sampling noise):
 - **Dropping AE / conmed / history counts helps** (p3 best on LB, equal on registry CV) — consistent with
   trials recording these differently. p3 becomes the main submission config (v4).
