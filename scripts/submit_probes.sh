@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Submit the probe kernels (latest version of each) once the daily quota allows.
-# usage: scripts/submit_probes.sh [slug ...]   (default: all probes/*/)
+# usage: scripts/submit_probes.sh [slug ...]   (default: all five; daily limit is 3 submissions)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 K=.venv/bin/kaggle

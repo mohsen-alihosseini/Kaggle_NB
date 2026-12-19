@@ -1,0 +1,15 @@
+{
+  "id": "mohsenavr/novartis-trial-robust-survival-ranking",
+  "title": "Novartis Trial-Robust Survival Ranking",
+  "code_file": "novartis-trial-robust-survival-ranking.ipynb",
+  "language": "python",
+  "kernel_type": "notebook",
+  "is_private": true,
+  "enable_gpu": false,
+  "enable_internet": false,
+  "dataset_sources": [],
+  "competition_sources": [
+    "novartis-breastcancer"
+  ],
+  "kernel_sources": []
+}
