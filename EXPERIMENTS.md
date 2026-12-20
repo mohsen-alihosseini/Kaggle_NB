@@ -147,15 +147,25 @@ model on these probes, and submit the two halves from different models (`MASK_ST
 | probe | trial rows | registry rows | LB | trial C |
 |---|---|---|---|---|
 | t1 | v5 | constant | 0.62 | **0.74** (0.73–0.75) |
-| t2 | v4 (no domain feats) | constant | queued 2026-12-21 | |
-| t3 | p8 rankers (domain feats) | constant | queued 2026-12-21 | |
-| t4 | p7 trees, count-free | constant | queued 2026-12-21 | |
 
 Reading of t1: v5's trial half is ~0.74, so its public registry half is ~2·0.70 − 0.74 ≈ 0.66 (above its
 registry CV 0.643). The earlier "trial ≈ 2·LB − CV" estimates (~0.76) were too high; the trial half is
 where we lose. For comparison, the most-voted public notebook (prvsiyan) reports trial C 0.76 for a
 plain ridge Cox + XGB + ExtraTrees ensemble and 0.74 after adding hand-made clinical flags. Its authors
 saw the same pattern: features that help on registry CV can hurt the trial half.
+
+Better design (from 2026-12-21): **hybrids** instead of constant-registry probes. Keep the registry rows
+from v5 (public registry ≈ 0.66) in every submission and change only the trial model
+(`REGISTRY_BLEND` in a config). The registry half is then fixed, so LB differences are trial-half
+differences at the same ±0.01 precision. Unlike t1, every hybrid is also a real attempt: a trial
+model at 0.76 gives (0.66 + 0.76) / 2 = 0.71.
+
+| hybrid | trial rows | registry rows | LB | trial C ≈ 2·LB − 0.66 |
+|---|---|---|---|---|
+| v5 (reference) | v5 | v5 | 0.70 | 0.74 (t1) |
+| h2 | v4 (no domain feats) | v5 | queued 2026-12-21 | |
+| h3 | p8 rankers (domain feats) | v5 | queued 2026-12-21 | |
+| h4 | p7 trees, count-free | v5 | queued 2026-12-21 | |
 
 ## Submissions
 | # | date | description | CV | public LB |

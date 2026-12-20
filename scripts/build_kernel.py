@@ -36,16 +36,27 @@ y = trb.set_index(ID).loc[Xtr.index]
 e, t = y["PROGRESS"].values, y["PROGRESSDAY"].values.astype(float)
 print("train", Xtr.shape, "test", Xte.shape)
 
-preds = []
-for name, featset, w, kw, seeds in BLEND:
-    cols = select_columns(Xtr, Xtr, featset)
-    ps = []
-    for s in seeds:
-        kw2 = dict(kw, seed=s) if s is not None else kw
-        ps.append(rank01(MODELS[name](Xtr[cols], e, t, Xte[cols], **kw2)))
-    print(f"{name:10s} {featset:10s} ncols={len(cols):4d} w={w}")
-    preds.append(w * np.mean(ps, axis=0))
-risk = np.sum(preds, axis=0) / sum(b[2] for b in BLEND)
+def run_blend(blend):
+    preds = []
+    for name, featset, w, kw, seeds in blend:
+        cols = select_columns(Xtr, Xtr, featset)
+        ps = []
+        for s in seeds:
+            kw2 = dict(kw, seed=s) if s is not None else kw
+            ps.append(rank01(MODELS[name](Xtr[cols], e, t, Xte[cols], **kw2)))
+        print(f"{name:10s} {featset:10s} ncols={len(cols):4d} w={w}")
+        preds.append(w * np.mean(ps, axis=0))
+    return np.sum(preds, axis=0) / sum(b[2] for b in blend)
+
+
+risk = run_blend(BLEND)
+
+# Hybrid: the metric is C inside each study type, so registry rows may come from another blend.
+REGISTRY_BLEND = globals().get("REGISTRY_BLEND")
+if REGISTRY_BLEND is not None:
+    st = teb.set_index(ID).loc[Xte.index, "STUDYTYPE"].values
+    print("registry rows from REGISTRY_BLEND:", (st == 2).sum())
+    risk = np.where(st == 2, run_blend(REGISTRY_BLEND), risk)
 
 # Leaderboard probe: a constant for one study type makes that half exactly 0.5, so the public score
 # measures the other half alone (C_other = 2 * score - 0.5, +-0.01 from rounding).
