@@ -1,0 +1,15 @@
+{
+  "id": "mohsenavr/nb-pfs-t3-rankerstrial",
+  "title": "nb-pfs-t3-rankerstrial",
+  "code_file": "nb-pfs-t3-rankerstrial.py",
+  "language": "python",
+  "kernel_type": "script",
+  "is_private": true,
+  "enable_gpu": false,
+  "enable_internet": false,
+  "dataset_sources": [],
+  "competition_sources": [
+    "novartis-breastcancer"
+  ],
+  "kernel_sources": []
+}

@@ -1,0 +1,15 @@
+{
+  "id": "mohsenavr/nb-pfs-t1-v5trial",
+  "title": "nb-pfs-t1-v5trial",
+  "code_file": "nb-pfs-t1-v5trial.py",
+  "language": "python",
+  "kernel_type": "script",
+  "is_private": true,
+  "enable_gpu": false,
+  "enable_internet": false,
+  "dataset_sources": [],
+  "competition_sources": [
+    "novartis-breastcancer"
+  ],
+  "kernel_sources": []
+}

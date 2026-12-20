@@ -18,6 +18,16 @@ def select_columns(X: pd.DataFrame, train_X: pd.DataFrame, featset: str):
     """Pick feature columns using train only (columns constant in train are dropped)."""
     cols = [c for c in train_X.columns if train_X[c].nunique(dropna=True) > 1]
     cols = [c for c in cols if c not in ("STUDYTYPE",)]
+    dom = [c for c in cols if c.startswith("D_")]
+    cols = [c for c in cols if not c.startswith("D_")]   # existing sets stay as they were (v4)
+    if featset == "dom_nocount":
+        return [c for c in CURATED if c in cols and c not in COUNTS] + dom
+    if featset == "domonly":
+        return [c for c in CURATED if c in cols and c not in COUNTS and not ONTREAT_RE.match(c)
+                and not c.startswith(("ECOG_", "VS_", "ECG_", "QS1_", "QS2_"))] + dom
+    if featset == "noschedcore_dom":
+        return [c for c in cols if not SCHED_RE.match(c) and not DETAIL_RE.match(c)
+                and c not in COUNTS] + dom
     if featset == "core":
         cols = [c for c in cols if not DETAIL_RE.match(c)]
     elif featset == "curated":
@@ -249,7 +259,39 @@ def fit_predict_pairrank(Xtr, e, t, Xte, l2=0.75, flags=False):
     return pr.transform(Xte) @ w
 
 
+def fit_predict_kpair(Xtr, e, t, Xte, g=0.3, l2=0.015, flags=False, kind="poly2"):
+    """Kernel pairwise ranker: K = lin + g * lin^2 (squares and pairwise products), logistic loss over
+    comparable pairs, RKHS penalty, solved in the dual by L-BFGS. Idea from caoyupeng's public notebook."""
+    from scipy.optimize import minimize
+    from scipy.special import expit
+    pr = Prep(flags=flags).fit(Xtr)
+    A, B = np.clip(pr.transform(Xtr), -4, 4), np.clip(pr.transform(Xte), -4, 4)
+    p = A.shape[1]
+    if kind == "poly2":
+        gram = lambda U, V: (lambda L: L + g * L * L)(U @ V.T / p)
+    elif kind == "rbf":
+        gram = lambda U, V: np.exp(-g * ((U * U).sum(1)[:, None] + (V * V).sum(1)[None] - 2 * U @ V.T) / p)
+    else:   # "add": one smooth curve per column plus the linear part
+        gram = lambda U, V: (sum(np.exp(-g * (U[:, k, None] - V[None, :, k]) ** 2) for k in range(p)) + U @ V.T) / p
+    K = gram(A, A)
+    t = np.asarray(t, float); e = np.asarray(e)
+    ok = (t[:, None] < t[None, :]) | ((t[:, None] == t[None, :]) & (e[None, :] == 0))
+    i, j = np.where(ok & (e[:, None] == 1))
+    n, m = len(t), len(i)
+
+    def obj(a):
+        s = K @ a
+        d = s[j] - s[i]
+        q = expit(d) / m
+        ds = np.bincount(j, q, n) - np.bincount(i, q, n)
+        return np.logaddexp(0, d).mean() + 0.5 * l2 * a @ s, K @ ds + l2 * s
+
+    a = minimize(obj, np.zeros(n), jac=True, method="L-BFGS-B", options={"maxiter": 200}).x
+    return gram(B, A) @ a
+
+
 MODELS = {
+    "kpair": fit_predict_kpair,
     "coxen": fit_predict_coxen,
     "pairrank": fit_predict_pairrank,
     "coxridge2": fit_predict_coxridge2,

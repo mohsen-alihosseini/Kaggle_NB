@@ -202,4 +202,44 @@ def build_features(base: pd.DataFrame, tabs: dict) -> pd.DataFrame:
             X[c] = np.nan
     X["log_rec_endo"] = -np.log1p(-X["PM_endo_end"].fillna(old).clip(upper=0))
     X["PM_cls5_n"] = X["PM_cls5_n"].fillna(0)
+    X = X.join(domain_features(X))
     return X.copy()
+
+
+def domain_features(X: pd.DataFrame) -> pd.DataFrame:
+    """D_ columns: time since prior therapy on a fading scale, liver-metastasis interactions, biology flags.
+
+    Ideas from public notebooks (caoyupeng, Apache 2.0): 1 / (1 + days / tau) makes two months vs ten years
+    matter but ten vs twelve years not (0 = never treated), and liver metastases modify other risk factors.
+    """
+    D = pd.DataFrame(index=X.index)
+    fade = lambda day, tau: (1.0 / (1.0 + (-day).clip(lower=0) / tau)).fillna(0.0)   # day <= 0, NaN = none
+    flag = lambda m: m.astype(float)
+    rec = 1 - X["de_novo"]
+    for tau in (365, 1095):
+        D[f"D_fade_med_end_{tau}"] = fade(X["PM_recent_any"], tau)
+        D[f"D_fade_med_start_{tau}"] = fade(X["PM_recent_start"], tau)
+        D[f"D_fade_dx_{tau}"] = fade(X["STAGEINITDAY"].where(rec == 1), tau)
+    D["D_fade_rad"] = fade(X.get("RAD_last_day", pd.Series(np.nan, index=X.index)), 730)
+    D["D_fade_sur"] = fade(X.get("SUR_last_day", pd.Series(np.nan, index=X.index)), 730)
+    D["D_fade_max"] = D[["D_fade_med_end_365", "D_fade_med_start_365", "D_fade_rad", "D_fade_sur"]].max(axis=1)
+    D["D_endo_res"] = flag((X["PM_n_prog"] > 0) | ((X["PM_n"] > 0) & (X["rec_med"] > -365)))
+    D["D_early_relapse"] = flag((rec == 1) & (X["years_since_dx"] < 5))
+    liver = flag(X["METALOC4"] == 1)
+    prneg = flag(X["RECSTATUS2"] == 0)
+    young = flag(X["AGEGROUP"] <= 2)
+    D["D_lv_recurrent"] = liver * rec
+    D["D_lv_ecog"] = liver * (X.get("ECOG_ECOG_last", pd.Series(np.nan, index=X.index)).fillna(0.5) + 0.5)
+    D["D_lv_grade"] = liver * X["HISTGRAD_c"].fillna(2)
+    D["D_lv_prneg"] = liver * prneg
+    D["D_lv_young"] = liver * young
+    D["D_lv_recency"] = liver * D["D_fade_med_start_365"]
+    D["D_lv_multi"] = liver * flag(X["n_metasites"] >= 2)
+    D["D_visceral_n"] = X[["METALOC1", "METALOC3", "METALOC4", "METALOC5"]].sum(axis=1)
+    D["D_bone_only"] = flag((X["METALOC2"] == 1) & (X["n_metasites"] == 1))
+    D["D_prneg"] = prneg.where(X["RECSTATUS2"].notna())
+    D["D_high"] = flag(X["HISTGRAD_c"] >= 3).where(X["HISTGRAD_c"].notna())
+    D["D_high_prneg"] = D["D_high"].fillna(0) * prneg
+    D["D_young"] = young
+    D["D_young_pre"] = young * flag(X["MENOSTAT"] == 1)
+    return D

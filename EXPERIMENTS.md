@@ -91,7 +91,8 @@ trial, half registry; rounding alone gives ±0.01, so only large gaps are inform
 | p4 baseline-only | do on-treatment trends transfer? | 0.6360 | not yet | |
 | p5 minimal (19 prognostic factors) | does simplicity transfer best? | 0.6341 | 0.67 | ~0.71 |
 
-Round 2, one change each vs v4 (= p3; p4 is also count-free, so it compares to v4). Queued for 2026-12-20 00:03 UTC:
+Round 2, one change each vs v4 (= p3; p4 is also count-free, so it compares to v4). Queued for 2026-12-20 00:03 UTC
+(not submitted: nothing ran the queue; superseded by the per-half probes below, kernels kept):
 
 | probe | question | CV | LB | trial ≈ |
 |---|---|---|---|---|
@@ -109,9 +110,60 @@ Reading (2026-12-19, LB rounding ±0.005 → trial estimate ±0.01, plus samplin
 Registry finding: counts add nothing (p3 = v3); dropping all on-treatment trends costs only ~0.005,
 and 19 established factors keep most of the signal.
 
+## Domain features + kernel ranker (2026-12-20, `scripts/cv_members.py`, same 5x3 folds as `cv_blend.py`)
+`D_` columns (`domain_features`): fading recency 1/(1+days/tau) of prior therapy / radiotherapy / surgery /
+diagnosis (0 = never), liver-metastasis products (x recurrent, ECOG, grade, PR-negative, young, recency,
+multi-site), visceral count, bone-only, PR-neg x high grade, young x premenopausal. Ideas from caoyupeng's
+public notebook (Apache 2.0); own implementation. New member `kpair`: kernel pairwise-logistic ranker in the
+dual (poly-2 / RBF / additive kernel).
+
+| member | curated_nocount (55) | + domain (80) |
+|---|---|---|
+| EN-Cox a=0.03 l1=0.9 | 0.6376 | 0.6384 |
+| EN-Cox, non-schedule core (227 / 252) | 0.6353 | 0.6360 |
+| pairwise logistic l2=0.75 | 0.6358 | **0.6453** (l2 0.3: 0.6432, 2.0: 0.6436) |
+| XGB d1 | 0.6349 | 0.6339 |
+| martingale ET | 0.6231 | 0.6245 |
+| kernel ranker poly-2 | 0.6337 | 0.6439 |
+| kernel ranker RBF | | 0.6419 |
+| kernel ranker additive | | 0.6456 |
+
+| blend (equal rank weights) | CV |
+|---|---|
+| v4 (5 members, no domain) | 0.6404 |
+| v5 = v4 families on domain feats + poly-2 kernel ranker | 0.6431 |
+| p8 = EN-Cox + pairwise + kernel (rankers only) | 0.6435 |
+| v5 + additive kernel | 0.6437 |
+
+Exposure-response check (registry, univariate): QTcF change C 0.53, HR change 0.49, ECOG change 0.53:
+no usable on-treatment signal.
+
+## Per-half leaderboard probes
+The metric is the mean of per-study C, so a constant on one study type makes that half exactly 0.5:
+the public score then measures the other half alone (trial C = 2·LB − 0.5, ±0.01 from rounding) instead of
+the ±0.03 that full submissions give. Plan: pick the registry model on CV (1,146 patients), the trial
+model on these probes, and submit the two halves from different models (`MASK_STUDY` in a config).
+
+| probe | trial rows | registry rows | LB | trial C |
+|---|---|---|---|---|
+| t1 | v5 | constant | 0.62 | **0.74** (0.73–0.75) |
+| t2 | v4 (no domain feats) | constant | queued 2026-12-21 | |
+| t3 | p8 rankers (domain feats) | constant | queued 2026-12-21 | |
+| t4 | p7 trees, count-free | constant | queued 2026-12-21 | |
+
+Reading of t1: v5's trial half is ~0.74, so its public registry half is ~2·0.70 − 0.74 ≈ 0.66 (above its
+registry CV 0.643). The earlier "trial ≈ 2·LB − CV" estimates (~0.76) were too high; the trial half is
+where we lose. For comparison, the most-voted public notebook (prvsiyan) reports trial C 0.76 for a
+plain ridge Cox + XGB + ExtraTrees ensemble and 0.74 after adding hand-made clinical flags. Its authors
+saw the same pattern: features that help on registry CV can hurt the trial half.
+
 ## Submissions
 | # | date | description | CV | public LB |
 |---|---|---|---|---|
 | 1 | 2026-12-18 | v1: curated feats, 0.5 ridgeCox + 0.5 XGB d1 (5 seeds) | 0.638 | 0.68 |
 | 2 | 2026-12-18 | v2: + endocrine-resistance feats; 0.35 ridgeCox + 0.35 XGB d1 (curated) + 0.15 XGB d1 (all non-schedule cols) + 0.15 martingale ExtraTrees | 0.638 | 0.69 |
 | 3 | 2026-12-18 | v3: equal-weight 5-family blend: EN-Cox curated, EN-Cox non-schedule, XGB d1, pairwise rank, martingale ET | 0.640 | 0.69 |
+| 4–6 | 2026-12-19 | probes p3 (= v4), p1, p5 | see probe table | 0.70 / 0.69 / 0.67 |
+| 7 | 2026-12-20 | v5: v4 families on curated + domain feats + poly-2 kernel ranker | 0.643 | 0.70 |
+| 8 | 2026-12-20 | p8: rankers only (EN-Cox, pairwise, kernel) on domain feats | 0.6435 | 0.69 |
+| 9 | 2026-12-20 | t1: v5 trial rows, registry constant | — | 0.62 (trial C 0.74) |

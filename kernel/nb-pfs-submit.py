@@ -201,7 +201,47 @@ def build_features(base: pd.DataFrame, tabs: dict) -> pd.DataFrame:
             X[c] = np.nan
     X["log_rec_endo"] = -np.log1p(-X["PM_endo_end"].fillna(old).clip(upper=0))
     X["PM_cls5_n"] = X["PM_cls5_n"].fillna(0)
+    X = X.join(domain_features(X))
     return X.copy()
+
+
+def domain_features(X: pd.DataFrame) -> pd.DataFrame:
+    """D_ columns: time since prior therapy on a fading scale, liver-metastasis interactions, biology flags.
+
+    Ideas from public notebooks (caoyupeng, Apache 2.0): 1 / (1 + days / tau) makes two months vs ten years
+    matter but ten vs twelve years not (0 = never treated), and liver metastases modify other risk factors.
+    """
+    D = pd.DataFrame(index=X.index)
+    fade = lambda day, tau: (1.0 / (1.0 + (-day).clip(lower=0) / tau)).fillna(0.0)   # day <= 0, NaN = none
+    flag = lambda m: m.astype(float)
+    rec = 1 - X["de_novo"]
+    for tau in (365, 1095):
+        D[f"D_fade_med_end_{tau}"] = fade(X["PM_recent_any"], tau)
+        D[f"D_fade_med_start_{tau}"] = fade(X["PM_recent_start"], tau)
+        D[f"D_fade_dx_{tau}"] = fade(X["STAGEINITDAY"].where(rec == 1), tau)
+    D["D_fade_rad"] = fade(X.get("RAD_last_day", pd.Series(np.nan, index=X.index)), 730)
+    D["D_fade_sur"] = fade(X.get("SUR_last_day", pd.Series(np.nan, index=X.index)), 730)
+    D["D_fade_max"] = D[["D_fade_med_end_365", "D_fade_med_start_365", "D_fade_rad", "D_fade_sur"]].max(axis=1)
+    D["D_endo_res"] = flag((X["PM_n_prog"] > 0) | ((X["PM_n"] > 0) & (X["rec_med"] > -365)))
+    D["D_early_relapse"] = flag((rec == 1) & (X["years_since_dx"] < 5))
+    liver = flag(X["METALOC4"] == 1)
+    prneg = flag(X["RECSTATUS2"] == 0)
+    young = flag(X["AGEGROUP"] <= 2)
+    D["D_lv_recurrent"] = liver * rec
+    D["D_lv_ecog"] = liver * (X.get("ECOG_ECOG_last", pd.Series(np.nan, index=X.index)).fillna(0.5) + 0.5)
+    D["D_lv_grade"] = liver * X["HISTGRAD_c"].fillna(2)
+    D["D_lv_prneg"] = liver * prneg
+    D["D_lv_young"] = liver * young
+    D["D_lv_recency"] = liver * D["D_fade_med_start_365"]
+    D["D_lv_multi"] = liver * flag(X["n_metasites"] >= 2)
+    D["D_visceral_n"] = X[["METALOC1", "METALOC3", "METALOC4", "METALOC5"]].sum(axis=1)
+    D["D_bone_only"] = flag((X["METALOC2"] == 1) & (X["n_metasites"] == 1))
+    D["D_prneg"] = prneg.where(X["RECSTATUS2"].notna())
+    D["D_high"] = flag(X["HISTGRAD_c"] >= 3).where(X["HISTGRAD_c"].notna())
+    D["D_high_prneg"] = D["D_high"].fillna(0) * prneg
+    D["D_young"] = young
+    D["D_young_pre"] = young * flag(X["MENOSTAT"] == 1)
+    return D
 # ----------------------------------------------------------- src/nbpfs/models.py
 import re
 
@@ -219,6 +259,16 @@ def select_columns(X: pd.DataFrame, train_X: pd.DataFrame, featset: str):
     """Pick feature columns using train only (columns constant in train are dropped)."""
     cols = [c for c in train_X.columns if train_X[c].nunique(dropna=True) > 1]
     cols = [c for c in cols if c not in ("STUDYTYPE",)]
+    dom = [c for c in cols if c.startswith("D_")]
+    cols = [c for c in cols if not c.startswith("D_")]   # existing sets stay as they were (v4)
+    if featset == "dom_nocount":
+        return [c for c in CURATED if c in cols and c not in COUNTS] + dom
+    if featset == "domonly":
+        return [c for c in CURATED if c in cols and c not in COUNTS and not ONTREAT_RE.match(c)
+                and not c.startswith(("ECOG_", "VS_", "ECG_", "QS1_", "QS2_"))] + dom
+    if featset == "noschedcore_dom":
+        return [c for c in cols if not SCHED_RE.match(c) and not DETAIL_RE.match(c)
+                and c not in COUNTS] + dom
     if featset == "core":
         cols = [c for c in cols if not DETAIL_RE.match(c)]
     elif featset == "curated":
@@ -450,7 +500,34 @@ def fit_predict_pairrank(Xtr, e, t, Xte, l2=0.75, flags=False):
     return pr.transform(Xte) @ w
 
 
+def fit_predict_kpair(Xtr, e, t, Xte, g=0.3, l2=0.015, flags=False):
+    """Kernel pairwise ranker: K = lin + g * lin^2 (squares and pairwise products), logistic loss over
+    comparable pairs, RKHS penalty, solved in the dual by L-BFGS. Idea from caoyupeng's public notebook."""
+    from scipy.optimize import minimize
+    from scipy.special import expit
+    pr = Prep(flags=flags).fit(Xtr)
+    A, B = np.clip(pr.transform(Xtr), -4, 4), np.clip(pr.transform(Xte), -4, 4)
+    p = A.shape[1]
+    gram = lambda U, V: (lambda L: L + g * L * L)(U @ V.T / p)
+    K = gram(A, A)
+    t = np.asarray(t, float); e = np.asarray(e)
+    ok = (t[:, None] < t[None, :]) | ((t[:, None] == t[None, :]) & (e[None, :] == 0))
+    i, j = np.where(ok & (e[:, None] == 1))
+    n, m = len(t), len(i)
+
+    def obj(a):
+        s = K @ a
+        d = s[j] - s[i]
+        q = expit(d) / m
+        ds = np.bincount(j, q, n) - np.bincount(i, q, n)
+        return np.logaddexp(0, d).mean() + 0.5 * l2 * a @ s, K @ ds + l2 * s
+
+    a = minimize(obj, np.zeros(n), jac=True, method="L-BFGS-B", options={"maxiter": 200}).x
+    return gram(B, A) @ a
+
+
 MODELS = {
+    "kpair": fit_predict_kpair,
     "coxen": fit_predict_coxen,
     "pairrank": fit_predict_pairrank,
     "coxridge2": fit_predict_coxridge2,
@@ -469,11 +546,12 @@ def rank01(x):
     return (rankdata(x) - 1) / max(len(x) - 1, 1)
 # ----------------------------------------------------------- kernel/config.py
 BLEND = [
-    ("coxen", "curated_nocount", 0.2, dict(alpha=0.03, l1_ratio=0.9), [None]),
-    ("coxen", "noschedcore_nocount", 0.2, dict(alpha=0.04, l1_ratio=0.9), [None]),
-    ("xgb", "curated_nocount", 0.2, dict(max_depth=1, n_estimators=400), [0, 1, 2, 3, 4]),
-    ("pairrank", "curated_nocount", 0.2, dict(l2=0.75), [None]),
-    ("etmart", "curated_nocount", 0.2, dict(leaf=15, mf=0.3), [0, 1, 2]),
+    ("coxen", "dom_nocount", 1, dict(alpha=0.03, l1_ratio=0.9), [None]),
+    ("coxen", "noschedcore_dom", 1, dict(alpha=0.04, l1_ratio=0.9), [None]),
+    ("xgb", "curated_nocount", 1, dict(max_depth=1, n_estimators=400), [0, 1, 2, 3, 4]),
+    ("pairrank", "dom_nocount", 1, dict(l2=0.75), [None]),
+    ("etmart", "dom_nocount", 1, dict(leaf=15, mf=0.3), [0, 1, 2]),
+    ("kpair", "dom_nocount", 1, dict(g=0.3, l2=0.015), [None]),
 ]
 
 # =========================================================== submission main
