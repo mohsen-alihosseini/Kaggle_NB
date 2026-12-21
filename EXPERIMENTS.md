@@ -171,6 +171,23 @@ Reading (2026-12-21): no trial model beat v5's. The domain features do not hurt 
 Rankers alone and trees alone each lose about 0.02 there, so the mixed blend transfers best. Every
 estimate carries ±0.01–0.02 from rounding, so only gaps of 0.02 or more mean anything.
 
+## Blends with public LB-0.71 recipes (2026-12-21)
+Our pipelines sit at 0.70 and none of our own trial-model variants beat v5. So v5 is now rank-blended,
+inside each study type, with two public 0.71 notebooks (Apache 2.0, credited in `external/`). Each runs
+unchanged in its own namespace (`EXTERNAL` in a config).
+- caoyupeng, probit ensemble: 155 clinical columns, poly-2 kernel and gap-weighted kernel pairwise
+  rankers, spline pairwise, pairwise elastic net, ridge Cox, multi-scale CatBoost AFT. Its own 5x5 CV:
+  **0.653** (ours: 0.643). Its features (pulse pressure, shock index, fused heart rate, QoL composites,
+  per-class/setting recency) are worth studying for our own model.
+- kalidenaiarys, clinical Cox + domain ranks: ridge Cox, XGB Cox bag, martingale ET, CatBoost Cox,
+  clinical-only XGB. Its own selection step picks "Clinical" (CV 0.627 on its folds).
+
+| blend (equal rank weights per study type) | public LB |
+|---|---|
+| b1 = v5 + caoyupeng | queued 2026-12-22 |
+| b2 = v5 + kalidenaiarys | queued 2026-12-22 |
+| b3 = v5 + caoyupeng + kalidenaiarys | queued 2026-12-22 |
+
 ## Submissions
 | # | date | description | CV | public LB |
 |---|---|---|---|---|
