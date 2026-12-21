@@ -163,9 +163,13 @@ model at 0.76 gives (0.66 + 0.76) / 2 = 0.71.
 | hybrid | trial rows | registry rows | LB | trial C ≈ 2·LB − 0.66 |
 |---|---|---|---|---|
 | v5 (reference) | v5 | v5 | 0.70 | 0.74 (t1) |
-| h2 | v4 (no domain feats) | v5 | queued 2026-12-21 | |
-| h3 | p8 rankers (domain feats) | v5 | queued 2026-12-21 | |
-| h4 | p7 trees, count-free | v5 | queued 2026-12-21 | |
+| h2 | v4 (no domain feats) | v5 | 0.70 | ≈ v5 (0.74) |
+| h3 | p8 rankers (domain feats) | v5 | 0.69 | ≈ 0.72 |
+| h4 | p7 trees, count-free | v5 | 0.69 | ≈ 0.72 |
+
+Reading (2026-12-21): no trial model beat v5's. The domain features do not hurt the trial half (h2 = v5).
+Rankers alone and trees alone each lose about 0.02 there, so the mixed blend transfers best. Every
+estimate carries ±0.01–0.02 from rounding, so only gaps of 0.02 or more mean anything.
 
 ## Submissions
 | # | date | description | CV | public LB |
@@ -177,3 +181,6 @@ model at 0.76 gives (0.66 + 0.76) / 2 = 0.71.
 | 7 | 2026-12-20 | v5: v4 families on curated + domain feats + poly-2 kernel ranker | 0.643 | 0.70 |
 | 8 | 2026-12-20 | p8: rankers only (EN-Cox, pairwise, kernel) on domain feats | 0.6435 | 0.69 |
 | 9 | 2026-12-20 | t1: v5 trial rows, registry constant | — | 0.62 (trial C 0.74) |
+| 10 | 2026-12-21 | h2: registry v5, trial v4 | — | 0.70 |
+| 11 | 2026-12-21 | h3: registry v5, trial p8 rankers | — | 0.69 |
+| 12 | 2026-12-21 | h4: registry v5, trial p7 trees | — | 0.69 |
