@@ -58,6 +58,42 @@ if REGISTRY_BLEND is not None:
     print("registry rows from REGISTRY_BLEND:", (st == 2).sum())
     risk = np.where(st == 2, run_blend(REGISTRY_BLEND), risk)
 
+# External public recipes (run unchanged in their own namespace and folder), rank-blended with ours
+# inside each study type. EXTERNAL = [(name, weight)], OWN_WEIGHT = weight of the blend above.
+EXTERNAL = globals().get("EXTERNAL")
+if EXTERNAL:
+    import tempfile, time, traceback
+    st_all = teb.set_index(ID).loc[Xte.index, "STUDYTYPE"].values
+
+    def by_study(x):
+        out = np.empty(len(x))
+        for sv in np.unique(st_all):
+            k = st_all == sv
+            out[k] = rank01(x[k])
+        return out
+
+    parts = [(globals().get("OWN_WEIGHT", 1.0), by_study(risk))]
+    home = os.getcwd()
+    for name, w in EXTERNAL:
+        d = os.path.join(tempfile.gettempdir(), "ext_" + name)
+        os.makedirs(d, exist_ok=True)
+        os.environ["NBC_DATA"], os.environ["NBC_OUT"] = DATA, d
+        t0 = time.time()
+        try:
+            os.chdir(d)
+            exec(compile(EXT_SRC[name], name + ".py", "exec"), {"__name__": "__main__"})
+            p = pd.read_csv(os.path.join(d, "submission.csv")).set_index(ID)["prediction"]
+            p = p.reindex(Xte.index).values.astype(float)
+            assert np.isfinite(p).all()
+            parts.append((w, by_study(p)))
+            print(f"external {name}: ok, w={w}, {time.time() - t0:.0f}s", flush=True)
+        except Exception:
+            traceback.print_exc()
+            print(f"external {name}: FAILED, left out of the blend", flush=True)
+        finally:
+            os.chdir(home)
+    risk = sum(w * p for w, p in parts) / sum(w for w, _ in parts)
+
 # Leaderboard probe: a constant for one study type makes that half exactly 0.5, so the public score
 # measures the other half alone (C_other = 2 * score - 0.5, +-0.01 from rounding).
 MASK_STUDY = globals().get("MASK_STUDY")
@@ -94,6 +130,15 @@ def main():
         parts.append(strip(open(os.path.join(ROOT, f)).read()))
     parts.append(f"# ----------------------------------------------------------- {os.path.relpath(cfg_path, ROOT)}")
     parts.append(strip(open(cfg_path).read()))
+    cfg = {}
+    exec(open(cfg_path).read(), cfg)
+    if cfg.get("EXTERNAL"):
+        parts.append("# ----------------------------------------------------------- external/ (public notebooks, see headers)")
+        parts.append("EXT_SRC = {}")
+        for name, _ in cfg["EXTERNAL"]:
+            src = open(os.path.join(ROOT, "external", name + ".py")).read()
+            assert "\'\'\'" not in src and not src.rstrip().endswith("\\"), name
+            parts.append(f"EXT_SRC[{name!r}] = r\'\'\'{src}\'\'\'")
     parts.append(MAIN)
     out = os.path.join(out_dir, f"{slug}.py")
     open(out, "w").write("\n".join(parts))
